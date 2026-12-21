@@ -1,0 +1,61 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
+using FlaxMCP;
+using Newtonsoft.Json.Linq;
+
+internal static class Program
+{
+    static void Check(bool ok,string message)
+    {
+        if(!ok)throw new Exception(message);
+    }
+    static JObject Read(string file,out byte[] bin)
+    {
+        using var b=new BinaryReader(File.OpenRead(file));
+        Check(b.ReadUInt32()==0x46546c67 && b.ReadInt32()==2 && b.ReadInt32()==b.BaseStream.Length,"GLB header");
+        int n=b.ReadInt32();
+        Check(n%4==0 && b.ReadInt32()==0x4e4f534a,"JSON alignment");
+        var obj=JObject.Parse(Encoding.UTF8.GetString(b.ReadBytes(n)));
+        bin=b.ReadBytes((int)(b.BaseStream.Length-b.BaseStream.Position));
+        return obj;
+    }
+    static void Main(string[] args)
+    {
+        var original=Read(args[0],out var data);
+        foreach(bool toon in new[]{false,true})
+        {
+            string file=toon?"toon.glb":"plain.glb";
+            Console.WriteLine(StudioFormats.ConvertVrm(args[0],file,toon,.4f));
+            var result=Read(file,out var binary);
+            Check(binary.SequenceEqual(data),"Buffer changed");
+            foreach(string part in new[]{"nodes","skins","meshes","textures","images"})
+                Check(JToken.DeepEquals(result[part],original[part]),part+" changed");
+            Check(toon!=JToken.DeepEquals(result["materials"],original["materials"]),"material conversion");
+        }
+        File.WriteAllText("bad.vrm","invalid format");
+        try{StudioFormats.ConvertVrm("bad.vrm","bad.glb",false,0);throw new Exception("Accepted malformed VRM");}
+        catch(InvalidDataException){}
+        var names=Regex.Matches(Encoding.Latin1.GetString(File.ReadAllBytes(args[1])),@"mixamorig:?[a-zA-Z0-9_]+(?=\x00)").Select(m=>m.Value).Distinct();
+        var map=StudioFormats.Map(original["nodes"].Select(n=>(string)n["name"]??""),names);
+        foreach(string k in new[]{"J_Bip_C_Hips","J_Bip_C_Head","J_Bip_L_UpperArm","J_Bip_R_LowerLeg","J_Bip_L_Middle1"})
+            Check(map.ContainsKey(k),"Unmapped "+k);
+        Console.WriteLine("Mapped bones: "+map.Count);
+        var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var server=new McpServer();
+        typeof(McpServer).GetMethod("RegisterAllTools",flags).Invoke(server,null);
+        var tools=(IDictionary)typeof(McpServer).GetField("_tools",flags).GetValue(server);
+        foreach(string name in new[]{"import_vrm","convert_mtoon_materials","retarget_mixamo","set_facial_expression","animate_character","create_cinematic","render_video"})
+        {
+            var tool=tools[name];
+            Check(tool!=null,name);
+            var schema=JObject.Parse((string)tool.GetType().GetField("InputSchemaJson").GetValue(tool));
+            Check(schema["properties"] is JObject,name+" schema");
+        }
+        Console.WriteLine("All seven schemas registered. Total tools: "+tools.Count);
+    }
+}

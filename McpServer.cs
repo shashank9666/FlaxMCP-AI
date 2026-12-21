@@ -122,6 +122,7 @@ namespace FlaxMCP
             if (!_running)
                 return;
 
+            StopStudio();
             _running = false;
 
             try

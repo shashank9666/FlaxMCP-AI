@@ -1,0 +1,18 @@
+using FlaxEditor;
+using FlaxMCP;
+public class FlaxMcpEditorPlugin : EditorPlugin
+{
+    private McpServer server;
+    public override void InitializeEditor()
+    {
+        base.InitializeEditor();
+        server = new McpServer();
+        server.Start();
+    }
+    public override void DeinitializeEditor()
+    {
+        server?.Dispose();
+        server = null;
+        base.DeinitializeEditor();
+    }
+}

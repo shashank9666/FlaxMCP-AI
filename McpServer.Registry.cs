@@ -21,6 +21,7 @@ namespace FlaxMCP
         private void RegisterAllTools()
         {
             _tools.Clear();
+            RegisterStudio();
 
             // ============================================================
             // Health & Status
